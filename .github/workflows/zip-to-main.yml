@@ -1,0 +1,56 @@
+name: Overwrite main from uploaded ZIP
+
+on:
+  push:
+    branches:
+      - dropzone         # when a ZIP is pushed/committed to this branch
+    paths:
+      - '**.zip'
+  workflow_dispatch:     # (optional) you can run it manually from Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  unpack-and-overwrite:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get the most recent ZIP in this branch
+        run: |
+          latest_zip=$(git ls-files '*.zip' | tail -n 1)
+          if [ -z "$latest_zip" ]; then
+            echo "No ZIP found"; exit 1
+          fi
+          echo "ZIP_FILE=$latest_zip" >> $GITHUB_ENV
+
+      - name: Install unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip
+
+      - name: Unzip into a temp folder
+        run: |
+          mkdir -p /tmp/extract
+          unzip -q "$ZIP_FILE" -d /tmp/extract
+
+      - name: Prepare a clean worktree (keep .github)
+        run: |
+          shopt -s dotglob
+          rm -rf !( .github )
+          shopt -u dotglob
+          # move extracted contents into repo root
+          shopt -s dotglob
+          mv /tmp/extract/* .
+          shopt -u dotglob
+
+      - name: Commit to main (overwrite)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B main
+          git add -A
+          git commit -m "Overwrite main from $ZIP_FILE" || echo "Nothing to commit"
+          git push origin main --force
